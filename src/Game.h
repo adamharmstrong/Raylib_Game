@@ -3,7 +3,10 @@
 
 #include "Achievement.h"
 #include "Level.h"
+<<<<<<< HEAD
 #include "LevelEditorLauncher.h"
+=======
+>>>>>>> 7f995b85fc4897edf4ea210c7a81e2434312cad4
 #include "WaterEscape.h"
 #include "LuaScripts.h"
 #include "CppScripts.h"
