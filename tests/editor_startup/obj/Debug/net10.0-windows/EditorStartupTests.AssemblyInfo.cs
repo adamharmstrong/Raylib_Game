@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("EditorStartupTests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+0f528a20d8f65bec6a54e4bf90da63f265f80f51")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+1b9f412556217d8fa870c64865b8c7a8f5a3d74f")]
 [assembly: System.Reflection.AssemblyProductAttribute("EditorStartupTests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("EditorStartupTests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
