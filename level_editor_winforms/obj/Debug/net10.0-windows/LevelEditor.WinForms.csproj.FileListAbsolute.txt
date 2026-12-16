@@ -98,3 +98,5 @@ C:\Users\nanob\source\repos\Raylib_Game\tmp\platform-loop-build\LevelEditor.runt
 C:\Users\nanob\source\repos\Raylib_Game\tmp\platform-loop-build\LevelEditor.dll
 C:\Users\nanob\source\repos\Raylib_Game\tmp\platform-loop-build\LevelEditor.pdb
 C:\Users\nanob\source\repos\Raylib_Game\build\LevelEditor\LevelEditor.exe
+C:\Users\nanob\source\repos\Raylib_Game\build\LevelEditor\LevelEditor.runtimeconfig.dev.json
+C:\Users\nanob\source\repos\Raylib_Game\level_editor_winforms\obj\Debug\net10.0-windows\LevelEdi.7FDE6D8A.Up2Date

@@ -3,6 +3,8 @@
 
 #include "Achievement.h"
 #include "Level.h"
+#include "LevelEditorLauncher.h"
+#include "WaterEscape.h"
 #include "LuaScripts.h"
 #include "CppScripts.h"
 #include "Player.h"
@@ -119,9 +121,11 @@ private:
     void BeginLevelClear();
     void CompleteCurrentLevelAndReturnToMap();
     void UpdateTitle();
+    void UpdateLevelEditorPopup();
     void UpdateCredits();
     void LoadCredits();
     void UpdateCharacterSelect();
+    void ToggleCharacterReady(int playerIndex);
     void UpdateOverworld();
     void UpdatePaused();
     void UpdateGameOverActions();
@@ -176,6 +180,7 @@ private:
     void ApplyPendingSettings();
     void DrawScene();
     void DrawTitleScreen();
+    void DrawLevelEditorPopup();
     void DrawCreditsScreen();
     void DrawCharacterSelect();
     void DrawOverworld();
@@ -258,13 +263,18 @@ private:
     bool arrowTrapsDisabled{false};
     bool playerInvincible{false};
     bool quitConfirmationOpen{false};
+    enum class EditorPopup { Closed, Queued, Starting, Canceling };
+    EditorPopup editorPopup{EditorPopup::Closed};
+    LevelEditorLauncher levelEditorLauncher;
     bool controlsPopupOpen{false};
     bool settingsPopupOpen{false};
     bool titleModeMenuOpen{false};
     int characterSelectPlayerCount{1};
-    int characterSelectFocusPlayer{0};
+    int characterSelectMousePlayer{0};
     std::array<int, 4> selectedCharacters{0, 1, 2, 3};
     std::array<bool, 4> characterSelectReady{};
+    std::array<double, 4> characterReadyShakeUntil{};
+    Sound characterLockSound{};
     bool titleMusicLoaded{false};
     bool levelSelectMusicLoaded{false};
     bool levelOneMusicLoaded{false};
@@ -282,6 +292,7 @@ private:
     int frameRateIndex{1};
     int uiScaleIndex{1};
     bool pixelPerfectScaling{true};
+    bool hardwareMouseCursor{false};
     float masterVolume{1.0f};
     float musicVolume{0.8f};
     float soundEffectsVolume{0.9f};
@@ -317,6 +328,8 @@ private:
     int pendingFrameRateIndex{1};
     int pendingUiScaleIndex{1};
     bool pendingPixelPerfectScaling{true};
+    bool pendingHardwareMouseCursor{false};
+    bool settingsVolumeEditing{false};
     float pendingMasterVolume{1.0f};
     float pendingMusicVolume{0.8f};
     float pendingSoundEffectsVolume{0.9f};
@@ -345,6 +358,7 @@ private:
     float machinePhase{0.0f};
     float machinePower{0.0f};
     float gateBottom{650.0f};
+    WaterEscapeState waterEscapeState{};
     float levelClearTimer{0.0f};
     float screenShakeTimer{0.0f};
     std::array<float, 4> toxinExposure{};

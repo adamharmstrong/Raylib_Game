@@ -28,6 +28,27 @@ namespace {
         bool enabled{true};
     };
 
+#if defined(_WIN32)
+    constexpr MenuButton kTitleLevelEditorButton{{92, 619, 386, 40}, "Level Editor"};
+#endif
+    constexpr MenuButton kCancelEditorButton{{705, 498, 190, 46}, "Cancel"};
+    constexpr MenuButton kTitleButtons[]{
+        {{92, 490, 386, 40}, "New Game"},
+#if defined(_WIN32)
+        {{92, 533, 386, 40}, "Continue"},
+        {{92, 576, 386, 40}, "Load Custom"},
+        {{92, 662, 386, 40}, "Settings"},
+        {{92, 705, 386, 40}, "Credits"},
+        {{92, 748, 386, 40}, "Quit Game"}
+#else
+        {{92, 539, 386, 40}, "Continue"},
+        {{92, 588, 386, 40}, "Load Custom"},
+        {{92, 637, 386, 40}, "Settings"},
+        {{92, 686, 386, 40}, "Credits"},
+        {{92, 735, 386, 40}, "Quit Game"}
+#endif
+    };
+
     struct ResolutionPreset {
         int width;
         int height;
@@ -508,13 +529,90 @@ namespace {
     constexpr int kFrameRateCount = static_cast<int>(sizeof(kFrameRateValues) / sizeof(kFrameRateValues[0]));
     constexpr int kUiScaleCount = static_cast<int>(sizeof(kUiScaleValues) / sizeof(kUiScaleValues[0]));
     constexpr int kSettingsControlCount = 8;
-    constexpr int kCharacterCount = 4;
-    constexpr const char* kCharacterNames[kCharacterCount] = {
-        "Character 1", "Character 2", "Character 3", "Character 4"
+    struct CharacterArt {
+        int row;
+        float stride;
+        float offsetX;
+        float offsetY;
+        bool knightSheet = false;
     };
+    constexpr CharacterArt kCharacterArt[] = {
+        {0, 37.0f, 0.0f, 0.0f},
+        {1, 37.0f, 0.0f, 0.0f},
+        {2, 37.0f, 0.0f, 0.0f},
+        {3, 37.0f, 0.0f, 3.0f},
+        {0, 64.0f, 4.0f, 17.0f, true}
+    };
+    struct RosterEntry {
+        const char* name;
+        int artIndex;
+        Color tint = WHITE;
+    };
+    constexpr RosterEntry kRoster[] = {
+        {"Bob", 0}, {"Dob", 1}, {"Rob", 2}, {"Sob", 3}, {"Knight", 4},
+        {"Bobb", 0, {255, 145, 185, 255}}, {"Dobb", 1, {255, 125, 145, 255}},
+        {"Robb", 2, {255, 160, 215, 255}}, {"Sobb", 3, {255, 135, 170, 255}},
+        {"Squire", 4, {255, 150, 200, 255}},
+        {"Bobby", 0, {135, 220, 255, 255}}, {"Dobby", 1, {150, 205, 255, 255}},
+        {"Robby", 2, {155, 185, 255, 255}}, {"Sobby", 3, {125, 230, 255, 255}},
+        {"Lancer", 4, {145, 200, 255, 255}},
+        {"Bo", 0, {185, 255, 130, 255}}, {"Do", 1, {220, 255, 125, 255}},
+        {"Ro", 2, {170, 255, 150, 255}}, {"So", 3, {200, 255, 140, 255}},
+        {"Paladin", 4, {255, 235, 135, 255}}
+    };
+    constexpr int kCharacterCount = sizeof(kRoster) / sizeof(kRoster[0]);
+    constexpr float kCharacterFrameWidth = 37.0f;
+    constexpr float kCharacterFrameHeight = 47.0f;
+    constexpr std::array<int, 4> kLegacyCharacterSlots = {0, 1, 2, 4};
     constexpr Color kPlayerSelectColors[4] = {
         ORANGE, SKYBLUE, LIME, VIOLET
     };
+    constexpr int kRosterColumns = 5;
+    constexpr Rectangle kCharacterRosterArea{48, 120, 1504, 466};
+    constexpr Rectangle kCharacterPlayersArea{48, 600, 1504, 149};
+
+    Rectangle CharacterRosterTile(int index) {
+        constexpr float gap = 12.0f;
+        constexpr int rows = (kCharacterCount + kRosterColumns - 1) / kRosterColumns;
+        constexpr float width = (kCharacterRosterArea.width - (kRosterColumns - 1) * gap) / kRosterColumns;
+        constexpr float height = (kCharacterRosterArea.height - (rows - 1) * gap) / rows;
+        const int row = index / kRosterColumns;
+        const int columns = std::min(kRosterColumns, kCharacterCount - row * kRosterColumns);
+        const float rowWidth = columns * width + (columns - 1) * gap;
+        return {kCharacterRosterArea.x + (kCharacterRosterArea.width - rowWidth) * 0.5f +
+                (index % kRosterColumns) * (width + gap),
+            kCharacterRosterArea.y + row * (height + gap), width, height};
+    }
+
+    Rectangle CharacterPlayerPanel(int index, int count) {
+        constexpr float gap = 12.0f;
+        constexpr float width = (kCharacterPlayersArea.width - 3 * gap) / 4;
+        const float rowWidth = count * width + (count - 1) * gap;
+        return {kCharacterPlayersArea.x + (kCharacterPlayersArea.width - rowWidth) * 0.5f +
+                index * (width + gap),
+            kCharacterPlayersArea.y, width, kCharacterPlayersArea.height};
+    }
+
+    Rectangle CharacterReadyButton(Rectangle panel) {
+        return {panel.x + 150.0f, panel.y + 65.0f, panel.width - 162.0f, 38.0f};
+    }
+
+    constexpr double kCharacterReadyShakeDuration = 0.22;
+
+    Sound LoadCharacterLockSound() {
+        constexpr unsigned int sampleRate = 24000;
+        std::array<short, 2880> samples{};
+        for (unsigned int i = 0; i < samples.size(); ++i) {
+            const float time = static_cast<float>(i) / sampleRate;
+            const bool boltSeated = time >= 0.034f;
+            const float strikeTime = boltSeated ? time - 0.034f : time;
+            const float envelope = std::min(strikeTime * 1100.0f, 1.0f) * expf(-strikeTime * 110.0f);
+            const float metal = 0.48f * sinf(strikeTime * (boltSeated ? 2350.0f : 4400.0f))
+                + 0.30f * sinf(strikeTime * 11300.0f) + 0.22f * sinf(strikeTime * 19700.0f);
+            samples[i] = static_cast<short>((boltSeated ? 14500.0f : 8500.0f) * envelope * metal);
+        }
+        return LoadSoundFromWave({static_cast<unsigned int>(samples.size()), sampleRate, 16, 1, samples.data()});
+    }
 
     bool gPixelPerfectScaling = true;
     float gUiScale = 1.0f;
@@ -650,6 +748,20 @@ namespace {
             (mouse.y - viewport.y) * Constants::ScreenHeight / viewport.height
         };
     }
+
+#if defined(_WIN32)
+    void DrawFullscreenMouseCursor() {
+        if (!IsCursorHidden() || !IsWindowFocused()) return;
+
+        const Vector2 mouse = GetMousePosition();
+        if (!CheckCollisionPointRec(mouse, {0.0f, 0.0f, static_cast<float>(GetScreenWidth()),
+                                           static_cast<float>(GetScreenHeight())})) return;
+
+        DrawTriangle(mouse, {mouse.x, mouse.y + 21}, {mouse.x + 15, mouse.y + 15}, BLACK);
+        DrawTriangle({mouse.x + 2, mouse.y + 5}, {mouse.x + 2, mouse.y + 18},
+                     {mouse.x + 12, mouse.y + 14}, WHITE);
+    }
+#endif
 
     bool IsControlDown(KeyboardKey key) {
         return key != KEY_NULL && IsKeyDown(key);
@@ -1032,7 +1144,10 @@ namespace {
         for (const TrapDoor& object : currentLevel.trapDoors) {
             float angle = object.angle * DEG2RAD;
             Vector2 center{object.hinge.x + cosf(angle) * object.length * 0.5f, object.hinge.y + sinf(angle) * object.length * 0.5f};
-            consider(RotatedObjectBounds(center, object.length + 18.0f, fmaxf(object.thickness, 28.0f), object.angle), "Trap Door", "A hinged floor door with attachment rings that ropes and chains can pull open.");
+            consider(RotatedObjectBounds(center, object.length + 18.0f, fmaxf(object.thickness, 28.0f), object.angle),
+                object.kind == HingedDoorKind::SimpleHingedDoor ? "Simple Hinged Door" : "Trap Door",
+                object.kind == HingedDoorKind::SimpleHingedDoor ? "A simple button-controlled plank that briefly slows incoming floodwater when lowered." :
+                "A hinged floor door with attachment rings that ropes and chains can pull open.");
         }
         for (const Button& object : currentLevel.buttons) consider(object.rect, "Button", "A pressure switch activated by a player or physics object resting on it.");
         for (const ArrowTrap& object : currentLevel.arrowTraps) consider({object.position.x - 19.0f, object.position.y - 19.0f, 38.0f, 38.0f}, "Arrow Trap", "A timed hazard that repeatedly fires arrows in its facing direction.");
@@ -1134,10 +1249,99 @@ namespace {
         return advancedFluidSimulation ? "Advanced" : "Simple";
     }
 
+    enum class MenuFocus { None, Title, PlayerCount, Credits, Settings, Dropdown, Pause, Controls, GameOver, Quit, Editor, Map };
+
+    constexpr Rectangle kMapLevelPanel{1030, 548, 460, 190};
+    constexpr MenuButton kMapWorldButtons[] = {
+        {{770, 88, 230, 44}, "World 1"},
+        {{1012, 88, 230, 44}, "World 2"},
+        {{1360, 24, 150, 38}, "Test World"}
+    };
+    constexpr MenuButton kMapActionButtons[] = {
+        {{1240, 760, 250, 46}, "Back to Title"},
+        {{1240, 816, 250, 46}, "Quit Game"}
+    };
+
+    MenuFocus menuFocus = MenuFocus::None;
+    Rectangle focusedButton{};
+    bool showKeyboardFocus = false;
+
+    int MenuHorizontal() {
+        return (IsKeyPressed(KEY_RIGHT) || IsKeyPressed(KEY_D)) -
+               (IsKeyPressed(KEY_LEFT) || IsKeyPressed(KEY_A));
+    }
+
+    int MenuVertical() {
+        return (IsKeyPressed(KEY_DOWN) || IsKeyPressed(KEY_S)) -
+               (IsKeyPressed(KEY_UP) || IsKeyPressed(KEY_W));
+    }
+
+    bool IsFocused(Rectangle rect) {
+        return rect.x == focusedButton.x && rect.y == focusedButton.y &&
+               rect.width == focusedButton.width && rect.height == focusedButton.height;
+    }
+
+    void NavigateMenu(MenuFocus context, const std::vector<Rectangle>& targets,
+                      int horizontal, int vertical) {
+        if (menuFocus != context) {
+            menuFocus = context;
+            focusedButton = {};
+        }
+        if (targets.empty()) return;
+        if (std::none_of(targets.begin(), targets.end(), IsFocused)) {
+            focusedButton = targets.front();
+        }
+
+        if (IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
+            const Vector2 mouse = GetUiMousePosition();
+            for (Rectangle target : targets) {
+                if (CheckCollisionPointRec(mouse, target)) focusedButton = target;
+            }
+            showKeyboardFocus = false;
+        }
+
+        if (horizontal == 0 && vertical == 0) {
+            if (IsKeyPressed(KEY_ENTER)) showKeyboardFocus = true;
+            return;
+        }
+
+        showKeyboardFocus = true;
+        const Vector2 center{focusedButton.x + focusedButton.width / 2,
+                             focusedButton.y + focusedButton.height / 2};
+        float bestScore = HUGE_VALF;
+        Rectangle next = focusedButton;
+        for (Rectangle target : targets) {
+            const float dx = target.x + target.width / 2 - center.x;
+            const float dy = target.y + target.height / 2 - center.y;
+            const float forward = vertical != 0 ? dy * vertical : dx * horizontal;
+            const float sideways = vertical != 0 ? fabsf(dx) : fabsf(dy);
+            if (forward <= 0.0f || (vertical == 0 && sideways > forward)) continue;
+            const float score = forward + 2.0f * sideways;
+            if (score < bestScore) {
+                bestScore = score;
+                next = target;
+            }
+        }
+        focusedButton = next;
+    }
+
+    template <typename Buttons>
+    void NavigateButtons(MenuFocus context, const Buttons& buttons) {
+        std::vector<Rectangle> targets;
+        for (const MenuButton& button : buttons) {
+            if (button.enabled) targets.push_back(button.rect);
+        }
+        NavigateMenu(context, targets, MenuHorizontal(), MenuVertical());
+    }
+
+    bool WasMenuControlPressed(Rectangle rect) {
+        return (IsMouseButtonPressed(MOUSE_LEFT_BUTTON) &&
+                CheckCollisionPointRec(GetUiMousePosition(), rect)) ||
+               (showKeyboardFocus && IsFocused(rect) && IsKeyPressed(KEY_ENTER));
+    }
+
     bool WasButtonPressed(const MenuButton& button) {
-        return button.enabled &&
-            CheckCollisionPointRec(GetUiMousePosition(), button.rect) &&
-            IsMouseButtonPressed(MOUSE_LEFT_BUTTON);
+        return button.enabled && WasMenuControlPressed(button.rect);
     }
 
     int ScaledUiFontSize(int fontSize) {
@@ -1162,6 +1366,9 @@ namespace {
 
         DrawRectangleRec(button.rect, fill);
         DrawRectangleLinesEx(button.rect, 2.0f, border);
+        if (button.enabled && showKeyboardFocus && IsFocused(button.rect)) {
+            DrawRectangleLinesEx(button.rect, 3.0f, GOLD);
+        }
 
         int fontSize = std::clamp(ScaledUiFontSize(20), 16, 26);
         int textWidth = MeasureText(button.text, fontSize);
@@ -3212,7 +3419,7 @@ void Game::Run(const std::string& playtestPath) {
     playtestLevelPath = playtestPath;
     Load();
     if (!playtestLevelPath.empty()) {
-        selectedCharacters[0] = std::clamp(level.playerCharacter, 0, 3);
+        selectedCharacters[0] = kLegacyCharacterSlots[std::clamp(level.playerCharacter, 0, 3)];
         mode = GameMode::Playing;
         SetWindowTitle("Power Pulley Panic - Playtest (F5: Return to Editor)");
     }
@@ -3240,6 +3447,8 @@ void Game::ResetPendingSettings() {
     pendingFrameRateIndex = frameRateIndex;
     pendingUiScaleIndex = uiScaleIndex;
     pendingPixelPerfectScaling = pixelPerfectScaling;
+    pendingHardwareMouseCursor = hardwareMouseCursor;
+    settingsVolumeEditing = false;
     pendingMasterVolume = masterVolume;
     pendingMusicVolume = musicVolume;
     pendingSoundEffectsVolume = soundEffectsVolume;
@@ -3277,6 +3486,7 @@ void Game::ApplyPendingSettings() {
     frameRateIndex = std::clamp(pendingFrameRateIndex, 0, kFrameRateCount - 1);
     uiScaleIndex = std::clamp(pendingUiScaleIndex, 0, kUiScaleCount - 1);
     pixelPerfectScaling = pendingPixelPerfectScaling;
+    hardwareMouseCursor = pendingHardwareMouseCursor;
     masterVolume = std::clamp(pendingMasterVolume, 0.0f, 1.0f);
     musicVolume = std::clamp(pendingMusicVolume, 0.0f, 1.0f);
     soundEffectsVolume = std::clamp(pendingSoundEffectsVolume, 0.0f, 1.0f);
@@ -3312,6 +3522,13 @@ void Game::ApplyPendingSettings() {
             ToggleFullscreen();
         }
     }
+#if defined(_WIN32)
+    if (!hardwareMouseCursor && (IsWindowFullscreen() || IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE))) {
+        HideCursor();
+    } else {
+        ShowCursor();
+    }
+#endif
 
     if (fluidModeChanged) {
         const Player* activePlayer1 = playerAlive ? &player : nullptr;
@@ -3342,6 +3559,7 @@ void Game::Load() {
     InitAudioDevice();
     if (IsAudioDeviceReady()) {
         SetMasterVolume(masterVolume);
+        characterLockSound = LoadCharacterLockSound();
         titleMusic = LoadMusicStream(MusicPath(
             "assets/third_party/Clark Audio/Clark Audio - MERCURY Beta/processed/power_pulley_panic_title_theme.wav",
             "assets/Music/power_pulley_panic_title_theme.ogg"));
@@ -3611,6 +3829,7 @@ void Game::Reset() {
     machinePhase = 0.0f;
     machinePower = 0.0f;
     gateBottom = HasArea(level.exitTrigger) ? level.exitTrigger.y + level.exitTrigger.height : 650.0f;
+    waterEscapeState = {};
     levelClearTimer = 0.0f;
     toxinExposure = {};
     playerAir = {1.0f, 1.0f, 1.0f, 1.0f};
@@ -3674,11 +3893,13 @@ void Game::OpenCharacterSelect(int playerCount) {
     multiplayerEnabled = characterSelectPlayerCount >= 2;
     threePlayerEnabled = characterSelectPlayerCount >= 3;
     fourPlayerEnabled = characterSelectPlayerCount >= 4;
-    characterSelectFocusPlayer = 0;
+    characterSelectMousePlayer = 0;
     const int defaultCharacter = std::clamp(level.playerCharacter, 0, 3);
-    selectedCharacters = {defaultCharacter, (defaultCharacter + 1) % kCharacterCount,
-        (defaultCharacter + 2) % kCharacterCount, (defaultCharacter + 3) % kCharacterCount};
+    for (int i = 0; i < static_cast<int>(selectedCharacters.size()); ++i) {
+        selectedCharacters[i] = kLegacyCharacterSlots[(defaultCharacter + i) % kLegacyCharacterSlots.size()];
+    }
     characterSelectReady = {};
+    characterReadyShakeUntil = {};
     mode = GameMode::CharacterSelect;
     titleModeMenuOpen = false;
     quitConfirmationOpen = false;
@@ -3846,6 +4067,11 @@ void Game::Update(float dt) {
     achievements.Update(dt);
     respawnGraceTimer = fmaxf(0.0f, respawnGraceTimer - dt);
 
+    if (editorPopup != EditorPopup::Closed) {
+        UpdateLevelEditorPopup();
+        return;
+    }
+
     bool consoleToggled = false;
     if (IsKeyPressed(KEY_GRAVE)) {
         console.Toggle();
@@ -3906,17 +4132,18 @@ void Game::Update(float dt) {
         controllerPausePressed = controllerPausePressed ||
             (gamepad >= 0 && IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_MIDDLE_RIGHT));
     }
-    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) || controllerPausePressed) {
+    if (lost) {
+        UpdateGameOverActions();
+        return;
+    }
+
+    menuFocus = MenuFocus::None;
+    if (IsKeyPressed(KEY_ESCAPE) || controllerPausePressed) {
         mode = GameMode::Paused;
         return;
     }
 
     if (IsKeyPressed(KEY_F)) showFPS = !showFPS;
-
-    if (lost) {
-        UpdateGameOverActions();
-        return;
-    }
 
     if (won) {
         levelClearTimer -= dt;
@@ -4053,10 +4280,6 @@ void Game::UpdateTitle() {
             return;
         }
 
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || controllerConfirmPressed) {
-            OpenCharacterSelect(1);
-        }
-
         std::vector<MenuButton> buttons{
             {{92, 506, 386, 40}, "Single Player"},
             {{92, 555, 386, 40}, "2 Players"},
@@ -4064,8 +4287,9 @@ void Game::UpdateTitle() {
             {{92, 653, 386, 40}, "4 Players"},
             {{92, 702, 386, 40}, "Back"}
         };
+        NavigateButtons(MenuFocus::PlayerCount, buttons);
 
-        if (WasButtonPressed(buttons[0])) {
+        if (WasButtonPressed(buttons[0]) || IsKeyPressed(KEY_SPACE) || controllerConfirmPressed) {
             OpenCharacterSelect(1);
         }
         else if (WasButtonPressed(buttons[1])) {
@@ -4085,22 +4309,21 @@ void Game::UpdateTitle() {
         return;
     }
 
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) || controllerConfirmPressed) {
-        customLevelPath.clear();
-        titleModeMenuOpen = true;
+    const auto& buttons = kTitleButtons;
+    std::vector<MenuButton> titleTargets(std::begin(buttons), std::end(buttons));
+#if defined(_WIN32)
+    titleTargets.push_back(kTitleLevelEditorButton);
+#endif
+    NavigateButtons(MenuFocus::Title, titleTargets);
+
+#if defined(_WIN32)
+    if (WasButtonPressed(kTitleLevelEditorButton)) {
         menuMessage.clear();
+        editorPopup = EditorPopup::Queued;
+        return;
     }
-
-    std::vector<MenuButton> buttons{
-        {{92, 490, 386, 40}, "New Game"},
-        {{92, 539, 386, 40}, "Continue"},
-        {{92, 588, 386, 40}, "Load Custom"},
-        {{92, 637, 386, 40}, "Settings"},
-        {{92, 686, 386, 40}, "Credits"},
-        {{92, 735, 386, 40}, "Quit Game"}
-    };
-
-    if (WasButtonPressed(buttons[0])) {
+#endif
+    if (WasButtonPressed(buttons[0]) || IsKeyPressed(KEY_SPACE) || controllerConfirmPressed) {
         customLevelPath.clear();
         titleModeMenuOpen = true;
         menuMessage.clear();
@@ -4121,10 +4344,41 @@ void Game::UpdateTitle() {
         mode = GameMode::Credits;
         menuMessage.clear();
     }
-    else if (WasButtonPressed(buttons[5])) {
+    else if (WasButtonPressed(buttons[5]) || IsKeyPressed(KEY_ESCAPE)) {
         quitConfirmationOpen = true;
         titleModeMenuOpen = false;
         menuMessage.clear();
+    }
+}
+
+void Game::UpdateLevelEditorPopup() {
+    using State = LevelEditorLauncher::State;
+    NavigateMenu(MenuFocus::Editor, {kCancelEditorButton.rect}, 0, 0);
+    const int gamepad = AvailableGamepad(controllerSettings[0]);
+    const bool cancelPressed = IsKeyPressed(KEY_ESCAPE) || WasButtonPressed(kCancelEditorButton) ||
+        (gamepad >= 0 && IsGamepadButtonPressed(gamepad, controllerSettings[0].interact));
+
+    if (editorPopup == EditorPopup::Queued) {
+        if (cancelPressed) {
+            editorPopup = EditorPopup::Closed;
+            return;
+        }
+        menuMessage = levelEditorLauncher.Start();
+        editorPopup = menuMessage.empty() ? EditorPopup::Starting : EditorPopup::Closed;
+        return;
+    }
+
+    const State state = levelEditorLauncher.Poll();
+    if (state == State::Starting && cancelPressed) {
+        if (levelEditorLauncher.Cancel()) {
+            editorPopup = EditorPopup::Canceling;
+            menuMessage.clear();
+        } else {
+            menuMessage = "Could not cancel. Try again.";
+        }
+    } else if (state != State::Starting && state != State::Canceling) {
+        editorPopup = EditorPopup::Closed;
+        menuMessage = state == State::Exited ? "The level editor closed before its window opened." : "";
     }
 }
 
@@ -4149,22 +4403,26 @@ void Game::LoadCredits() {
 }
 
 void Game::UpdateCredits() {
+    const int pageCount = std::max(1, (static_cast<int>(credits.size()) + 4) / 5);
+    const MenuButton buttons[] = {
+        {{625, 790, 350, 46}, "Back to Title"},
+        {{220, 710, 220, 46}, "Previous", creditsPage > 0},
+        {{1160, 710, 220, 46}, "Next", creditsPage + 1 < pageCount}
+    };
+    NavigateButtons(MenuFocus::Credits, buttons);
     const int gamepad = AvailableGamepad(controllerSettings[0]);
     const bool backPressed = gamepad >= 0 &&
         IsGamepadButtonPressed(gamepad, controllerSettings[0].interact);
     if (IsKeyPressed(KEY_ESCAPE) || backPressed ||
-        WasButtonPressed({{625, 790, 350, 46}, "Back to Title"})) {
+        WasButtonPressed(buttons[0])) {
         mode = GameMode::Title;
         titleModeMenuOpen = false;
         return;
     }
-    const int pageCount = std::max(1, (static_cast<int>(credits.size()) + 4) / 5);
-    const bool previous = IsKeyPressed(KEY_LEFT) ||
-        (gamepad >= 0 && IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) ||
-        WasButtonPressed({{220, 710, 220, 46}, "Previous", creditsPage > 0});
-    const bool next = IsKeyPressed(KEY_RIGHT) ||
-        (gamepad >= 0 && IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) ||
-        WasButtonPressed({{1160, 710, 220, 46}, "Next", creditsPage + 1 < pageCount});
+    const bool previous = (gamepad >= 0 && IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) ||
+        WasButtonPressed(buttons[1]);
+    const bool next = (gamepad >= 0 && IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) ||
+        WasButtonPressed(buttons[2]);
     creditsPage = std::clamp(creditsPage + (next ? 1 : 0) - (previous ? 1 : 0), 0, pageCount - 1);
 }
 
@@ -4228,11 +4486,33 @@ void Game::DrawCreditsScreen() {
     DrawCenteredText("Esc / controller Back: return    Left / Right: change page", 800, 856, 18, LIGHTGRAY);
 }
 
+void Game::ToggleCharacterReady(int playerIndex) {
+    const bool ready = !characterSelectReady[playerIndex];
+    characterSelectReady[playerIndex] = ready;
+    menuMessage.clear();
+    if (ready) {
+        characterReadyShakeUntil[playerIndex] = GetTime() + kCharacterReadyShakeDuration;
+        if (!audioMuted && IsSoundValid(characterLockSound)) {
+            SetSoundVolume(characterLockSound, soundEffectsVolume);
+            PlaySound(characterLockSound);
+        }
+    }
+}
+
 void Game::UpdateCharacterSelect() {
+    menuFocus = MenuFocus::None;
+    focusedButton = {};
     const int primaryGamepad = AvailableGamepad(controllerSettings[0]);
     const bool controllerBackPressed =
         primaryGamepad >= 0 &&
         IsGamepadButtonPressed(primaryGamepad, controllerSettings[0].interact);
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        for (int i = characterSelectPlayerCount - 1; i >= 0; --i) {
+            if (!characterSelectReady[i]) continue;
+            ToggleCharacterReady(i);
+            return;
+        }
+    }
     if (IsKeyPressed(KEY_ESCAPE) || controllerBackPressed) {
         mode = GameMode::Title;
         titleModeMenuOpen = true;
@@ -4243,70 +4523,65 @@ void Game::UpdateCharacterSelect() {
 
     for (int playerIndex = 0; playerIndex < characterSelectPlayerCount; playerIndex++) {
         int direction = 0;
-        if (IsControlPressed(playerBindings[playerIndex].left)) direction--;
-        if (IsControlPressed(playerBindings[playerIndex].right)) direction++;
+        int rowDirection = 0;
+        const PlayerKeyBindings& bindings = playerBindings[playerIndex];
+        if (IsControlPressed(bindings.left)) direction--;
+        if (IsControlPressed(bindings.right)) direction++;
+        if (IsControlPressed(bindings.up)) rowDirection--;
+        if (IsControlPressed(bindings.down)) rowDirection++;
+        if (characterSelectPlayerCount == 1) {
+            if (MenuHorizontal() != 0) direction = MenuHorizontal();
+            if (MenuVertical() != 0) rowDirection = MenuVertical();
+        }
 
         const int gamepad = AvailableGamepad(controllerSettings[playerIndex]);
         if (gamepad >= 0) {
             if (IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT)) direction--;
             if (IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT)) direction++;
+            if (IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_UP)) rowDirection--;
+            if (IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_LEFT_FACE_DOWN)) rowDirection++;
         }
 
-        if (direction != 0) {
-            selectedCharacters[playerIndex] =
-                (selectedCharacters[playerIndex] + direction + kCharacterCount) % kCharacterCount;
-            characterSelectReady[playerIndex] = false;
-            characterSelectFocusPlayer = playerIndex;
+        const int current = selectedCharacters[playerIndex];
+        int next = (current + direction + kCharacterCount) % kCharacterCount;
+        const int targetRow = next / kRosterColumns + rowDirection;
+        if (rowDirection != 0 && targetRow >= 0 && targetRow * kRosterColumns < kCharacterCount) {
+            next = std::min(targetRow * kRosterColumns + next % kRosterColumns, kCharacterCount - 1);
+        }
+        if (!characterSelectReady[playerIndex] && next != current) {
+            selectedCharacters[playerIndex] = next;
             menuMessage.clear();
         }
 
-        bool readyPressed = IsControlPressed(playerBindings[playerIndex].interact);
+        bool readyPressed = bindings.interact != KEY_ENTER && IsControlPressed(bindings.interact);
         if (gamepad >= 0) {
             readyPressed = readyPressed ||
                 IsGamepadButtonPressed(gamepad, controllerSettings[playerIndex].jump);
         }
         if (readyPressed) {
-            characterSelectReady[playerIndex] = !characterSelectReady[playerIndex];
-            characterSelectFocusPlayer = playerIndex;
-            menuMessage.clear();
+            ToggleCharacterReady(playerIndex);
         }
     }
 
-    constexpr float cardWidth = 260.0f;
-    constexpr float cardGap = 28.0f;
-    constexpr float cardsX = 238.0f;
     const Vector2 mouse = GetUiMousePosition();
     for (int characterIndex = 0; characterIndex < kCharacterCount; characterIndex++) {
-        Rectangle card{
-            cardsX + characterIndex * (cardWidth + cardGap),
-            235.0f,
-            cardWidth,
-            340.0f
-        };
+        const Rectangle card = CharacterRosterTile(characterIndex);
         if (CheckCollisionPointRec(mouse, card) && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            selectedCharacters[characterSelectFocusPlayer] = characterIndex;
-            characterSelectReady[characterSelectFocusPlayer] = false;
+            if (characterSelectReady[characterSelectMousePlayer] ||
+                selectedCharacters[characterSelectMousePlayer] == characterIndex) break;
+            selectedCharacters[characterSelectMousePlayer] = characterIndex;
             menuMessage.clear();
         }
     }
 
-    const float playerButtonsWidth =
-        characterSelectPlayerCount * 220.0f + (characterSelectPlayerCount - 1) * 40.0f;
-    const float playerButtonsX = (Constants::ScreenWidth - playerButtonsWidth) * 0.5f;
     for (int playerIndex = 0; playerIndex < characterSelectPlayerCount; playerIndex++) {
-        Rectangle playerButton{
-            playerButtonsX + playerIndex * 260.0f,
-            635.0f,
-            220.0f,
-            52.0f
-        };
+        const Rectangle playerButton = CharacterPlayerPanel(playerIndex, characterSelectPlayerCount);
         if (CheckCollisionPointRec(mouse, playerButton) && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            characterSelectFocusPlayer = playerIndex;
+            characterSelectMousePlayer = playerIndex;
         }
-        Rectangle readyButton{playerButton.x, 696.0f, playerButton.width, 42.0f};
+        const Rectangle readyButton = CharacterReadyButton(playerButton);
         if (CheckCollisionPointRec(mouse, readyButton) && IsMouseButtonPressed(MOUSE_LEFT_BUTTON)) {
-            characterSelectFocusPlayer = playerIndex;
-            characterSelectReady[playerIndex] = !characterSelectReady[playerIndex];
+            ToggleCharacterReady(playerIndex);
         }
     }
 
@@ -4335,7 +4610,11 @@ void Game::UpdateCharacterSelect() {
         menuMessage.clear();
     }
     else if (!allReady && IsKeyPressed(KEY_ENTER)) {
-        menuMessage = "Every player must be ready before continuing.";
+        for (int i = 0; i < characterSelectPlayerCount; ++i) {
+            if (characterSelectReady[i]) continue;
+            ToggleCharacterReady(i);
+            break;
+        }
     }
 }
 
@@ -4361,6 +4640,14 @@ void Game::UpdateOverworld() {
         menuMessage.clear();
         return;
     }
+
+    const std::vector<Rectangle> targets{kMapLevelPanel, kMapWorldButtons[0].rect, kMapWorldButtons[1].rect,
+        kMapWorldButtons[2].rect, kMapActionButtons[0].rect, kMapActionButtons[1].rect};
+    const int horizontal = MenuHorizontal();
+    const int vertical = MenuVertical();
+    const bool levelFocused = menuFocus != MenuFocus::Map || IsFocused(kMapLevelPanel);
+    NavigateMenu(MenuFocus::Map, targets, levelFocused ? 0 : horizontal, vertical);
+    if (levelFocused && horizontal != 0) showKeyboardFocus = true;
 
     const bool gamepadAvailable = overworldGamepad >= 0;
     const bool previousWorldPressed =
@@ -4390,11 +4677,11 @@ void Game::UpdateOverworld() {
         : 0;
 
     const bool previousNodePressed =
-        IsControlPressed(playerBindings[0].left) || IsKeyPressed(KEY_LEFT) ||
+        (levelFocused && vertical == 0 && (horizontal < 0 || IsControlPressed(playerBindings[0].left))) ||
         (gamepadAvailable &&
             IsGamepadButtonPressed(overworldGamepad, GAMEPAD_BUTTON_LEFT_FACE_LEFT));
     const bool nextNodePressed =
-        IsControlPressed(playerBindings[0].right) || IsKeyPressed(KEY_RIGHT) ||
+        (levelFocused && vertical == 0 && (horizontal > 0 || IsControlPressed(playerBindings[0].right))) ||
         (gamepadAvailable &&
             IsGamepadButtonPressed(overworldGamepad, GAMEPAD_BUTTON_LEFT_FACE_RIGHT));
     if (previousNodePressed && !visibleNodes.empty()) {
@@ -4411,34 +4698,27 @@ void Game::UpdateOverworld() {
         menuMessage.clear();
     }
 
-    if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE) ||
+    if ((IsFocused(kMapLevelPanel) && IsKeyPressed(KEY_ENTER)) || IsKeyPressed(KEY_SPACE) ||
         (gamepadAvailable &&
             IsGamepadButtonPressed(overworldGamepad, controllerSettings[0].jump))) {
         StartSelectedOverworldLevel();
+        return;
     }
 
-    std::vector<MenuButton> worldButtons{
-        {{770, 88, 230, 44}, "World 1"},
-        {{1012, 88, 230, 44}, "World 2"},
-        {{1360, 24, 150, 38}, "Test World"}
-    };
-    for (int worldIndex = 0; worldIndex < static_cast<int>(worldButtons.size()); worldIndex++) {
-        if (WasButtonPressed(worldButtons[worldIndex])) {
+    for (int worldIndex = 0; worldIndex < static_cast<int>(std::size(kMapWorldButtons)); worldIndex++) {
+        if (WasButtonPressed(kMapWorldButtons[worldIndex])) {
             SetOverworldWorld(worldIndex);
+            focusedButton = kMapLevelPanel;
+            return;
         }
     }
 
-    std::vector<MenuButton> buttons{
-        {{1240, 760, 250, 46}, "Back to Title"},
-        {{1240, 816, 250, 46}, "Quit Game"}
-    };
-
-    if (WasButtonPressed(buttons[0])) {
+    if (WasButtonPressed(kMapActionButtons[0])) {
         mode = GameMode::Title;
         titleModeMenuOpen = false;
         menuMessage.clear();
     }
-    else if (WasButtonPressed(buttons[1])) {
+    else if (WasButtonPressed(kMapActionButtons[1])) {
         quitConfirmationOpen = true;
         menuMessage.clear();
     }
@@ -4467,8 +4747,9 @@ void Game::UpdatePaused() {
         controllerResumePressed = controllerResumePressed ||
             (gamepad >= 0 && IsGamepadButtonPressed(gamepad, GAMEPAD_BUTTON_MIDDLE_RIGHT));
     }
-    if (IsKeyPressed(KEY_ESCAPE) || IsKeyPressed(KEY_ENTER) || controllerResumePressed) {
+    if (IsKeyPressed(KEY_ESCAPE) || controllerResumePressed) {
         mode = GameMode::Playing;
+        return;
     }
 
     if (IsKeyPressed(KEY_T)) {
@@ -4484,6 +4765,7 @@ void Game::UpdatePaused() {
         {{625, 680, 350, 46}, "Return to Title Screen"},
         {{625, 736, 350, 46}, "Quit Game"}
     };
+    NavigateButtons(MenuFocus::Pause, buttons);
 
     if (WasButtonPressed(buttons[0])) {
         mode = GameMode::Playing;
@@ -4519,6 +4801,12 @@ void Game::UpdateGameOverActions() {
         {{625, 535, 350, 46}, "Restart Level"},
         {{625, 591, 350, 46}, "Quit Game"}
     };
+    NavigateButtons(MenuFocus::GameOver, buttons);
+
+    if (IsKeyPressed(KEY_ESCAPE)) {
+        OpenOverworld();
+        return;
+    }
 
     const int gamepad = AvailableGamepad(controllerSettings[0]);
     if ((gamepad >= 0 && IsGamepadButtonPressed(gamepad, controllerSettings[0].jump)) ||
@@ -4535,6 +4823,7 @@ void Game::UpdateControlsPopup() {
     std::vector<MenuButton> buttons{
         {{705, 775, 190, 46}, "Close"}
     };
+    NavigateButtons(MenuFocus::Controls, buttons);
 
     const int gamepad = AvailableGamepad(controllerSettings[0]);
     const bool controllerClosePressed = gamepad >= 0 &&
@@ -4551,9 +4840,6 @@ void Game::UpdateSettingsPopup() {
     const bool mousePressed = IsMouseButtonPressed(MOUSE_LEFT_BUTTON);
     const bool mouseDown = IsMouseButtonDown(MOUSE_LEFT_BUTTON);
     const Vector2 mouse = GetUiMousePosition();
-    const auto clicked = [&](Rectangle bounds) {
-        return mousePressed && CheckCollisionPointRec(mouse, bounds);
-    };
 
     settingsSelectedPlayer = std::clamp(settingsSelectedPlayer, 0, 3);
     PlayerKeyBindings& selectedBindings = pendingPlayerBindings[settingsSelectedPlayer];
@@ -4607,12 +4893,6 @@ void Game::UpdateSettingsPopup() {
     }
 
     if (settingsDropdown != SettingsDropdown::None) {
-        if (IsKeyPressed(KEY_ESCAPE)) {
-            settingsDropdown = SettingsDropdown::None;
-            return;
-        }
-        if (!mousePressed) return;
-
         Rectangle anchor{};
         int optionCount = 0;
         int columns = 1;
@@ -4626,9 +4906,17 @@ void Game::UpdateSettingsPopup() {
         case SettingsDropdown::ControllerDevice: anchor = layout.controlRows[0]; optionCount = 5; break;
         default: break;
         }
+        if (IsKeyPressed(KEY_ESCAPE)) {
+            settingsDropdown = SettingsDropdown::None;
+            menuFocus = MenuFocus::Settings;
+            focusedButton = anchor;
+            return;
+        }
         const DropdownLayout dropdown = GetDropdownLayout(anchor, optionCount, columns);
+        NavigateMenu(MenuFocus::Dropdown, dropdown.options, MenuHorizontal(), MenuVertical());
+        if (!mousePressed && !IsKeyPressed(KEY_ENTER)) return;
         for (int i = 0; i < optionCount; ++i) {
-            if (!clicked(dropdown.options[i])) continue;
+            if (!WasMenuControlPressed(dropdown.options[i])) continue;
             switch (settingsDropdown) {
             case SettingsDropdown::WindowMode: pendingWindowMode = static_cast<WindowModeSetting>(i); break;
             case SettingsDropdown::Resolution: pendingResolutionIndex = i; break;
@@ -4652,7 +4940,23 @@ void Game::UpdateSettingsPopup() {
             break;
         }
         settingsDropdown = SettingsDropdown::None;
+        menuFocus = MenuFocus::Settings;
+        focusedButton = anchor;
         return;
+    }
+
+    float* volumeValues[] = {&pendingMasterVolume, &pendingMusicVolume, &pendingSoundEffectsVolume};
+    if (settingsVolumeEditing) {
+        if (mousePressed || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_ESCAPE)) {
+            settingsVolumeEditing = false;
+            if (!mousePressed) return;
+        } else {
+            for (int i = 0; i < 3; ++i) {
+                if (!IsFocused(layout.controls[i])) continue;
+                *volumeValues[i] = std::clamp(*volumeValues[i] + 0.05f * MenuHorizontal(), 0.0f, 1.0f);
+            }
+            return;
+        }
     }
 
     if (IsKeyPressed(KEY_ESCAPE)) {
@@ -4662,7 +4966,32 @@ void Game::UpdateSettingsPopup() {
         return;
     }
 
-    if (mousePressed) {
+    std::vector<Rectangle> targets(layout.tabs.begin(), layout.tabs.end());
+    if (settingsPage == SettingsPage::Controls) {
+        targets.insert(targets.end(), layout.playerTabs.begin(), layout.playerTabs.end());
+        targets.insert(targets.end(), layout.inputTabs.begin(), layout.inputTabs.end());
+        const bool keyboard = settingsControlsInputView == ControlsInputView::Keyboard;
+        const bool controllerConnected = AvailableGamepad(pendingControllerSettings[settingsSelectedPlayer]) >= 0;
+        for (int i = 0; i < (keyboard ? bindingTargetCount : 4); ++i) {
+            if (keyboard || controllerConnected || i == 0 || i == 3) targets.push_back(layout.controlRows[i]);
+        }
+    } else {
+        int count = settingsPage == SettingsPage::Audio ? 4 : 5;
+        if (settingsPage == SettingsPage::Display) {
+#if defined(_WIN32)
+            count = 8;
+#else
+            count = 7;
+#endif
+        }
+        targets.insert(targets.end(), layout.controls.begin(), layout.controls.begin() + count);
+    }
+    targets.push_back(layout.applyButton);
+    targets.push_back(layout.closeButton);
+    NavigateMenu(MenuFocus::Settings, targets, MenuHorizontal(), MenuVertical());
+    const auto clicked = WasMenuControlPressed;
+
+    if (mousePressed || IsKeyPressed(KEY_ENTER)) {
         for (int i = 0; i < static_cast<int>(layout.tabs.size()); ++i) {
             if (clicked(layout.tabs[i])) {
                 settingsPage = static_cast<SettingsPage>(i);
@@ -4692,7 +5021,7 @@ void Game::UpdateSettingsPopup() {
         }
     }
 
-    if (settingsPage == SettingsPage::Display && mousePressed) {
+    if (settingsPage == SettingsPage::Display) {
         if (clicked(layout.controls[0])) settingsDropdown = SettingsDropdown::WindowMode;
         else if (clicked(layout.controls[1])) settingsDropdown = SettingsDropdown::Resolution;
         else if (clicked(layout.controls[2])) pendingVsyncEnabled = !pendingVsyncEnabled;
@@ -4700,12 +5029,16 @@ void Game::UpdateSettingsPopup() {
         else if (clicked(layout.controls[4])) settingsDropdown = SettingsDropdown::UiScale;
         else if (clicked(layout.controls[5])) pendingPixelPerfectScaling = !pendingPixelPerfectScaling;
         else if (clicked(layout.controls[6])) pendingAdvancedFluidSimulation = !pendingAdvancedFluidSimulation;
-        if (settingsDropdown != SettingsDropdown::None || clicked(layout.controls[2]) ||
-            clicked(layout.controls[5]) || clicked(layout.controls[6])) return;
+#if defined(_WIN32)
+        else if (clicked(layout.controls[7])) pendingHardwareMouseCursor = !pendingHardwareMouseCursor;
+#endif
     }
     else if (settingsPage == SettingsPage::Audio) {
-        float* volumeValues[] = {&pendingMasterVolume, &pendingMusicVolume, &pendingSoundEffectsVolume};
         for (int i = 0; i < 3; ++i) {
+            if (!mousePressed && clicked(layout.controls[i])) {
+                settingsVolumeEditing = true;
+                return;
+            }
             Rectangle track{
                 layout.controls[i].x + 150.0f,
                 layout.controls[i].y + 14.0f,
@@ -4723,7 +5056,7 @@ void Game::UpdateSettingsPopup() {
             return;
         }
     }
-    else if (settingsPage == SettingsPage::Controls && mousePressed) {
+    else if (settingsPage == SettingsPage::Controls) {
         if (settingsControlsInputView == ControlsInputView::Keyboard) {
             for (int i = 0; i < 6; ++i) {
                 if (!clicked(layout.controlRows[i])) continue;
@@ -4753,7 +5086,7 @@ void Game::UpdateSettingsPopup() {
             return;
         }
     }
-    else if (settingsPage == SettingsPage::Accessibility && mousePressed) {
+    else if (settingsPage == SettingsPage::Accessibility) {
         if (clicked(layout.controls[0])) settingsDropdown = SettingsDropdown::ScreenShake;
         else if (clicked(layout.controls[1])) pendingReducedFlashing = !pendingReducedFlashing;
         else if (clicked(layout.controls[2])) pendingHighContrast = !pendingHighContrast;
@@ -4781,13 +5114,14 @@ void Game::UpdateQuitConfirmation() {
         {{610, 500, 170, 46}, "Yes"},
         {{820, 500, 170, 46}, "No"}
     };
+    NavigateMenu(MenuFocus::Quit, {buttons[1].rect, buttons[0].rect}, MenuHorizontal(), MenuVertical());
 
     const int gamepad = AvailableGamepad(controllerSettings[0]);
     const bool controllerConfirmPressed =
         gamepad >= 0 && IsGamepadButtonPressed(gamepad, controllerSettings[0].jump);
     const bool controllerBackPressed =
         gamepad >= 0 && IsGamepadButtonPressed(gamepad, controllerSettings[0].interact);
-    if (IsKeyPressed(KEY_Y) || IsKeyPressed(KEY_ENTER) || controllerConfirmPressed ||
+    if (IsKeyPressed(KEY_Y) || controllerConfirmPressed ||
         WasButtonPressed(buttons[0])) {
         shouldQuit = true;
     }
@@ -5232,7 +5566,8 @@ std::array<bool, 4> Game::UpdateFlexibleEndpointInteractions(
         }
         else if (binding.anchorType == FlexibleAnchorType::TrapDoorRing) {
             if (binding.objectIndex >= 0 && binding.objectIndex < static_cast<int>(level.trapDoors.size()) &&
-                binding.pointIndex >= 0 && binding.pointIndex < 2) {
+                binding.pointIndex >= 0 && binding.pointIndex < 2 &&
+                level.trapDoors[binding.objectIndex].kind == HingedDoorKind::TrapDoor) {
                 std::array<Vector2, 2> rings = GetTrapDoorRingPositions(level.trapDoors[binding.objectIndex]);
                 setPinnedPosition(endpoint, rings[binding.pointIndex]);
             }
@@ -5266,6 +5601,7 @@ std::array<bool, 4> Game::UpdateFlexibleEndpointInteractions(
                 int bestTrapDoor = -1;
                 int bestRing = -1;
                 for (int trapDoorIndex = 0; trapDoorIndex < static_cast<int>(level.trapDoors.size()); trapDoorIndex++) {
+                    if (level.trapDoors[trapDoorIndex].kind != HingedDoorKind::TrapDoor) continue;
                     std::array<Vector2, 2> rings = GetTrapDoorRingPositions(level.trapDoors[trapDoorIndex]);
                     for (int ringIndex = 0; ringIndex < static_cast<int>(rings.size()); ringIndex++) {
                         Rectangle anchorBounds{rings[ringIndex].x - 2.0f, rings[ringIndex].y - 2.0f, 4.0f, 4.0f};
@@ -5564,6 +5900,7 @@ void Game::UpdateMachines(
         UpdateFluids(dt);
         UpdatePhysicsObjects(dt);
         UpdateButtons();
+        if (level.script != LevelScript::WaterEscape) UpdateSimpleHingedDoors(level, waterEscapeState, dt);
         UpdatePortals();
         UpdateArrowTraps(dt);
         UpdateBreakableTiles(dt);
@@ -5915,39 +6252,26 @@ void Game::UpdateMachines(
     }
 
     if (level.script == LevelScript::WaterEscape) {
-        // The ruptured pipe at the base of the chamber runs continuously. The
-        // shared fluid-fill settings define how quickly its water column rises.
         if (!won && !lost) {
-            for (ButtonTrapDoorLink& link : level.buttonTrapDoorLinks) {
-                if (link.buttonIndex >= 0 && link.buttonIndex < static_cast<int>(level.buttons.size()) &&
-                    level.buttons[link.buttonIndex].pressed) {
-                    link.activated = true;
-                }
-                if (link.activated && link.trapDoorIndex >= 0 &&
-                    link.trapDoorIndex < static_cast<int>(level.trapDoors.size())) {
-                    TrapDoor& door = level.trapDoors[link.trapDoorIndex];
-                    door.angle = MoveTowardsFloat(door.angle, link.openAngle, link.speed * dt);
-                }
-            }
-
-            if (level.buttonExitLink.buttonIndex >= 0 &&
-                level.buttonExitLink.buttonIndex < static_cast<int>(level.buttons.size()) &&
-                level.buttons[level.buttonExitLink.buttonIndex].pressed) {
-                level.buttonExitLink.activated = true;
-            }
+            std::vector<Rectangle> livingPlayers;
+            if (playerAlive) livingPlayers.push_back(player.rect);
+            if (multiplayerEnabled && player2Alive) livingPlayers.push_back(player2.rect);
+            if (threePlayerEnabled && player3Alive) livingPlayers.push_back(player3.rect);
+            if (fourPlayerEnabled && player4Alive) livingPlayers.push_back(player4.rect);
+            UpdateWaterEscape(level, waterEscapeState, livingPlayers, dt);
 
             FluidField* flood = GetValveFluid(level);
-            if (HasValveFluidFill(level) && flood != nullptr && flood->cellSize > 0.0f) {
+            if (waterEscapeState.flooding && HasValveFluidFill(level) && flood != nullptr && flood->cellSize > 0.0f) {
                 const float targetMass = GetValveFluidTargetMass(level, *flood);
                 const float remainingMass = fmaxf(0.0f, targetMass - GetFluidMass(*flood));
                 const float massPerVerticalPixel = static_cast<float>(flood->gridColumns) / flood->cellSize;
-                // Each deployed wooden door buffers the leak's pressure, but
-                // its floor gap still lets a meaningful amount of water pass.
-                float leakRate = level.valveFluidFill.riseRate;
-                for (const ButtonTrapDoorLink& link : level.buttonTrapDoorLinks) {
-                    if (link.activated) leakRate *= 0.72f;
-                }
-                AddCellularFluidMass(*flood, fminf(leakRate * massPerVerticalPixel * dt, remainingMass));
+                // Closed barriers leak partially, then lose their pressure buffer after five seconds.
+                const float leakRate = level.valveFluidFill.riseRate *
+                    WaterEscapeLeakMultiplier(level, waterEscapeState);
+                // Emit at the pipe mouth. Bulk bottom-up filling bypasses floors
+                // by directly creating water in disconnected upper spaces.
+                EmitCellularFluidMass(*flood, {338.0f, 832.0f},
+                    fminf(leakRate * massPerVerticalPixel * dt, remainingMass), {80.0f, 0.0f});
             }
         }
 
@@ -5968,6 +6292,8 @@ void Game::UpdateMachines(
             (level.buttonExitLink.buttonIndex >= 0 ? 1 : 0);
 
         for (ButtonTrapDoorLink& link : level.buttonTrapDoorLinks) {
+            if (link.trapDoorIndex >= 0 && link.trapDoorIndex < static_cast<int>(level.trapDoors.size()) &&
+                level.trapDoors[link.trapDoorIndex].kind == HingedDoorKind::SimpleHingedDoor) continue;
             if (link.buttonIndex >= 0 && link.buttonIndex < static_cast<int>(level.buttons.size()) &&
                 level.buttons[link.buttonIndex].pressed) {
                 link.activated = true;
@@ -7010,7 +7336,7 @@ void Game::CheckFailureConditions() {
 
         // Kiril's acid puddle is intentionally low and jumpable, unlike the
         // factory spike strips used by the rest of the campaign.
-        const Rectangle waterEscapeAcid{807.0f, 457.0f, 108.0f, 22.0f};
+        const Rectangle waterEscapeAcid{807.0f, 425.0f, 108.0f, 22.0f};
         if (level.script == LevelScript::WaterEscape &&
             CheckCollisionRecs(activePlayer->rect, waterEscapeAcid)) {
             KillPlayer(*activePlayer);
@@ -7115,6 +7441,8 @@ void Game::CheckWinCondition(float gateBottom) {
         bool playerCenteredInDoorway = fabsf(playerCenter.x - doorwayCenterX) <= DoorwayCenterTolerance;
         bool doorRaisedPastPlayer = gateBottom <= activePlayer->rect.y + 4.0f;
         bool doorUnlocked = luaExitOpen || (latchesComplete && doorRaisedPastPlayer && (!hasFactoryMachine || machinePower > 0.05f));
+        if (level.script == LevelScript::WaterEscape && waterEscapeState.exitSeconds <= 0.0f)
+            doorUnlocked = false;
 
         if (doorUnlocked && playerCenteredInDoorway && CheckCollisionPointRec(playerCenter, level.exitTrigger)) {
             BeginLevelClear();
@@ -7136,6 +7464,7 @@ void Game::DrawScene() {
         }
         achievements.Draw(Constants::ScreenWidth, Constants::ScreenHeight);
         console.Draw(Constants::ScreenWidth, Constants::ScreenHeight);
+        if (editorPopup != EditorPopup::Closed) DrawLevelEditorPopup();
         return;
     }
 
@@ -7188,6 +7517,9 @@ void Game::Draw() {
     if (sceneTarget.id <= 0) {
         BeginDrawing();
         DrawScene();
+#if defined(_WIN32)
+        DrawFullscreenMouseCursor();
+#endif
         EndDrawing();
         return;
     }
@@ -7207,6 +7539,9 @@ void Game::Draw() {
         0.0f,
         WHITE
     );
+#if defined(_WIN32)
+    DrawFullscreenMouseCursor();
+#endif
     EndDrawing();
 }
 
@@ -7346,30 +7681,26 @@ void Game::DrawTitleScreen() {
     DrawRectangle(68, 464, 434, 326, Fade(BLACK, 0.34f));
     DrawRectangleLinesEx({68, 464, 434, 326}, 2.0f, Fade(RAYWHITE, 0.17f));
 
-    std::vector<MenuButton> buttons;
     if (titleModeMenuOpen) {
         DrawText("Select Mode", 92, 477, 20, Fade(RAYWHITE, 0.86f));
-        buttons = {
+        const MenuButton buttons[] = {
             {{92, 506, 386, 40}, "Single Player"},
             {{92, 555, 386, 40}, "2 Players"},
             {{92, 604, 386, 40}, "3 Players"},
             {{92, 653, 386, 40}, "4 Players"},
             {{92, 702, 386, 40}, "Back"}
         };
+        for (const MenuButton& button : buttons) {
+            DrawMenuButton(button);
+        }
     }
     else {
-        buttons = {
-            {{92, 490, 386, 40}, "New Game"},
-            {{92, 539, 386, 40}, "Continue"},
-            {{92, 588, 386, 40}, "Load Custom"},
-            {{92, 637, 386, 40}, "Settings"},
-            {{92, 686, 386, 40}, "Credits"},
-            {{92, 735, 386, 40}, "Quit Game"}
-        };
-    }
-
-    for (const MenuButton& button : buttons) {
-        DrawMenuButton(button);
+        for (const MenuButton& button : kTitleButtons) {
+            DrawMenuButton(button);
+        }
+#if defined(_WIN32)
+        DrawMenuButton(kTitleLevelEditorButton);
+#endif
     }
 
     if (!menuMessage.empty()) {
@@ -7386,142 +7717,146 @@ void Game::DrawCharacterSelect() {
     DrawRectangle(0, 0, Constants::ScreenWidth, Constants::ScreenHeight, Fade(Color{9, 14, 20, 255}, 0.58f));
     DrawTilesetSolid(industrialTiles, {0, 842, static_cast<float>(Constants::ScreenWidth), 58}, WHITE);
 
-    DrawCenteredText("CHOOSE YOUR CHARACTER", Constants::ScreenWidth / 2, 58, 52, RAYWHITE);
+    DrawCenteredText("CHOOSE YOUR CHARACTER", Constants::ScreenWidth / 2, 12, 48, RAYWHITE);
     DrawCenteredText(
-        TextFormat("%d PLAYER%s", characterSelectPlayerCount, characterSelectPlayerCount == 1 ? "" : "S"),
+        "Click a player panel, pick a character, then press Ready?",
         Constants::ScreenWidth / 2,
-        122,
-        24,
-        ORANGE
-    );
-    DrawCenteredText(
-        "Use movement keys or controller D-pad to choose; interact or Jump to ready up",
-        Constants::ScreenWidth / 2,
-        166,
+        88,
         20,
         LIGHTGRAY
     );
 
-    constexpr float cardWidth = 260.0f;
-    constexpr float cardGap = 28.0f;
-    constexpr float cardsX = 238.0f;
+    const auto drawPortrait = [&](int character, Rectangle area, float opacity) {
+        const RosterEntry& entry = kRoster[character];
+        const CharacterArt& art = kCharacterArt[entry.artIndex];
+        const Texture2D texture = art.knightSheet ? playerFourSpritesTexture : playerSpritesTexture;
+        if (texture.id == 0) {
+            DrawCenteredText("ART MISSING", static_cast<int>(area.x + area.width / 2),
+                static_cast<int>(area.y + area.height / 2 - 8), 16, Fade(ORANGE, opacity));
+            return;
+        }
+        const Rectangle source{art.stride + art.offsetX, art.row * kCharacterFrameHeight + art.offsetY,
+            kCharacterFrameWidth, kCharacterFrameHeight};
+        const float scale = std::min(area.width / source.width, area.height / source.height);
+        const float width = source.width * scale;
+        const float height = source.height * scale;
+        DrawTexturePro(texture, source,
+            {area.x + (area.width - width) * 0.5f, area.y + (area.height - height) * 0.5f, width, height},
+            {0, 0}, 0.0f, Fade(entry.tint, opacity));
+    };
+
+    const Vector2 mouse = GetUiMousePosition();
     for (int characterIndex = 0; characterIndex < kCharacterCount; characterIndex++) {
-        Rectangle card{
-            cardsX + characterIndex * (cardWidth + cardGap),
-            235.0f,
-            cardWidth,
-            340.0f
-        };
-        DrawRectangleRounded(card, 0.06f, 8, Color{24, 31, 39, 244});
-        DrawRectangleRoundedLinesEx(card, 0.06f, 8, 2.0f, Fade(RAYWHITE, 0.34f));
+        const Rectangle tile = CharacterRosterTile(characterIndex);
+        const bool hovered = CheckCollisionPointRec(mouse, tile);
+        DrawRectangleRounded(tile, 0.08f, 8, hovered ? Color{47, 60, 72, 255} : Color{24, 31, 39, 244});
+        DrawRectangleRoundedLinesEx(tile, 0.08f, 8, 1.0f, Fade(RAYWHITE, 0.35f));
+        drawPortrait(characterIndex, {tile.x, tile.y + 5.0f, tile.width, tile.height - 36.0f}, 1.0f);
+        DrawCenteredText(kRoster[characterIndex].name, static_cast<int>(tile.x + tile.width / 2),
+            static_cast<int>(tile.y + tile.height - 30.0f), 18, RAYWHITE);
 
-        Rectangle portrait{card.x + 34.0f, card.y + 38.0f, 192.0f, 192.0f};
-        DrawRectangleRounded(portrait, 0.08f, 8, Color{12, 16, 21, 255});
-        DrawRectangleRoundedLinesEx(portrait, 0.08f, 8, 2.0f, Fade(RAYWHITE, 0.16f));
-
-        if (characterIndex < 3 && playerSpritesTexture.id > 0) {
-            DrawTexturePro(
-                playerSpritesTexture,
-                {37.0f, characterIndex * 47.0f, 37.0f, 47.0f},
-                {portrait.x + 20.5f, portrait.y - 26.0f, 151.0f, 192.0f},
-                {0, 0},
-                0.0f,
-                WHITE
-            );
-        }
-        else if (characterIndex == 3 && playerFourSpritesTexture.id > 0) {
-            DrawTexturePro(
-                playerFourSpritesTexture,
-                {68.0f, 17.0f, 37.0f, 47.0f},
-                {portrait.x + 20.5f, portrait.y - 26.0f, 151.0f, 192.0f},
-                {0, 0},
-                0.0f,
-                WHITE
-            );
-        }
-        else {
-            DrawCenteredText("ART MISSING", static_cast<int>(card.x + card.width * 0.5f),
-                static_cast<int>(card.y + 130.0f), 18, ORANGE);
-        }
-
-        DrawCenteredText(
-            kCharacterNames[characterIndex],
-            static_cast<int>(card.x + card.width * 0.5f),
-            static_cast<int>(card.y + 252.0f),
-            24,
-            RAYWHITE
-        );
-
-        int badgeX = static_cast<int>(card.x + 42.0f);
+        int badgeIndex = 0;
         for (int playerIndex = 0; playerIndex < characterSelectPlayerCount; playerIndex++) {
             if (selectedCharacters[playerIndex] != characterIndex) continue;
-            Color playerColor = kPlayerSelectColors[playerIndex];
-            DrawRectangleLinesEx(card, 5.0f, playerColor);
-            DrawCircle(badgeX, static_cast<int>(card.y + 310.0f), 20.0f, playerColor);
-            DrawCenteredText(TextFormat("P%d", playerIndex + 1), badgeX,
-                static_cast<int>(card.y + 301.0f), 18, BLACK);
-            badgeX += 52;
+            const Color cursorColor = kPlayerSelectColors[playerIndex];
+            const float inset = 1.0f + badgeIndex * 4.0f;
+            const Rectangle cursor{tile.x + inset, tile.y + inset,
+                tile.width - 2.0f * inset, tile.height - 2.0f * inset};
+            DrawRectangleRoundedLinesEx(cursor, 0.08f, 8, 3.0f, cursorColor);
+            const int badgeX = static_cast<int>(tile.x) + 32 + badgeIndex * 28;
+            const int badgeY = static_cast<int>(tile.y) + 32;
+            DrawCircle(badgeX, badgeY, 12.0f, cursorColor);
+            DrawCenteredText(TextFormat("P%d", playerIndex + 1), badgeX, badgeY - 6, 12, BLACK);
+            ++badgeIndex;
         }
     }
 
-    std::array<std::string, 4> controlLabels{};
-    for (int playerIndex = 0; playerIndex < 4; ++playerIndex) {
-        const PlayerKeyBindings& bindings = playerBindings[playerIndex];
-        controlLabels[playerIndex] =
-            KeyLabel(bindings.left) + " / " + KeyLabel(bindings.right) +
-            "    " + KeyLabel(bindings.interact) + " to ready";
-    }
-    const float playerButtonsWidth =
-        characterSelectPlayerCount * 220.0f + (characterSelectPlayerCount - 1) * 40.0f;
-    const float playerButtonsX = (Constants::ScreenWidth - playerButtonsWidth) * 0.5f;
+    const double now = GetTime();
+    const float choosingPulse = reducedFlashing ? 0.0f : sinf(static_cast<float>(now) * 2.5f);
+    const float choosingBorderOpacity = 0.72f + 0.22f * choosingPulse;
     for (int playerIndex = 0; playerIndex < characterSelectPlayerCount; playerIndex++) {
-        Rectangle playerButton{
-            playerButtonsX + playerIndex * 260.0f,
-            635.0f,
-            220.0f,
-            52.0f
-        };
-        const bool focused = characterSelectFocusPlayer == playerIndex;
+        Rectangle panel = CharacterPlayerPanel(playerIndex, characterSelectPlayerCount);
+        const bool ready = characterSelectReady[playerIndex];
+        const bool hovered = CheckCollisionPointRec(mouse, CharacterReadyButton(panel));
+        const double remaining = characterReadyShakeUntil[playerIndex] - now;
+        if (ready && remaining > 0.0) {
+            const float decay = static_cast<float>(remaining / kCharacterReadyShakeDuration);
+            panel.x += 4.0f * decay * sinf((1.0f - decay) * 18.85f);
+        }
+        const Rectangle readyButton = CharacterReadyButton(panel);
+        const int centerX = static_cast<int>(readyButton.x + readyButton.width / 2);
+        const int character = selectedCharacters[playerIndex];
+        const bool focused = characterSelectMousePlayer == playerIndex;
         const Color playerColor = kPlayerSelectColors[playerIndex];
-        DrawRectangleRounded(playerButton, 0.15f, 8,
-            focused ? Fade(playerColor, 0.34f) : Color{24, 31, 39, 244});
-        DrawRectangleRoundedLinesEx(playerButton, 0.15f, 8, focused ? 3.0f : 1.0f,
-            focused ? playerColor : Fade(RAYWHITE, 0.30f));
-        DrawCenteredText(
-            TextFormat("PLAYER %d: %s", playerIndex + 1, kCharacterNames[selectedCharacters[playerIndex]]),
-            static_cast<int>(playerButton.x + playerButton.width * 0.5f),
-            static_cast<int>(playerButton.y + 15.0f),
-            18,
-            RAYWHITE
-        );
+        DrawRectangleRounded(panel, 0.07f, 8, Color{24, 31, 39, 244});
+        DrawRectangleRoundedLinesEx(panel, 0.07f, 8, focused ? 4.0f : 2.0f,
+            Fade(playerColor, ready ? 1.0f : choosingBorderOpacity));
+        DrawCenteredText(TextFormat("PLAYER %d", playerIndex + 1), centerX,
+            static_cast<int>(panel.y + 8.0f), 20, playerColor);
+        const Rectangle portrait{panel.x + 12.0f, panel.y + 12.0f, 126.0f, panel.height - 24.0f};
+        DrawRectangleRounded(portrait, 0.1f, 8, Color{12, 16, 21, 255});
+        drawPortrait(character, portrait, ready ? 1.0f : 0.72f);
+        DrawRectangleRoundedLinesEx(portrait, 0.1f, 8, 2.0f, ORANGE);
+        DrawCenteredText(kRoster[character].name, centerX,
+            static_cast<int>(panel.y + 38.0f), 18, RAYWHITE);
 
-        Rectangle readyButton{playerButton.x, 696.0f, playerButton.width, 42.0f};
+        const Color readyColor = ready ? LIME : ColorBrightness(playerColor, 0.12f * choosingPulse);
         DrawRectangleRounded(readyButton, 0.18f, 8,
-            characterSelectReady[playerIndex] ? Fade(GREEN, 0.75f) : Fade(BLACK, 0.52f));
-        DrawRectangleRoundedLinesEx(readyButton, 0.18f, 8, 2.0f,
-            characterSelectReady[playerIndex] ? GREEN : Fade(RAYWHITE, 0.30f));
+            hovered ? ColorBrightness(readyColor, 0.25f) : readyColor);
+        DrawRectangleRoundedLinesEx(readyButton, 0.18f, 8, 2.0f, Fade(WHITE, 0.55f));
         DrawCenteredText(
-            characterSelectReady[playerIndex] ? "READY" : controlLabels[playerIndex].c_str(),
-            static_cast<int>(readyButton.x + readyButton.width * 0.5f),
-            static_cast<int>(readyButton.y + 11.0f),
-            17,
-            characterSelectReady[playerIndex] ? RAYWHITE : LIGHTGRAY
+            ready ? "Ready!" : "Ready?", centerX,
+            static_cast<int>(readyButton.y + (readyButton.height - ScaledUiFontSize(20)) / 2), 20, BLACK
         );
+        const PlayerControllerSettings& controller = controllerSettings[playerIndex];
+        const PlayerKeyBindings& bindings = playerBindings[playerIndex];
+        const bool hasGamepad = AvailableGamepad(controller) >= 0;
+        const std::string readyKey = hasGamepad
+            ? GamepadButtonLabel(controller.jump)
+            : KeyLabel(bindings.interact);
+        std::string movement = "D-pad";
+        if (!hasGamepad) {
+            const std::array<KeyboardKey, 4> keys{bindings.up, bindings.left, bindings.down, bindings.right};
+            if (keys == std::array<KeyboardKey, 4>{KEY_UP, KEY_LEFT, KEY_DOWN, KEY_RIGHT}) {
+                movement = "Arrow keys";
+            } else if (std::all_of(keys.begin(), keys.end(),
+                           [](KeyboardKey key) { return key >= KEY_KP_0 && key <= KEY_KP_9; })) {
+                movement = "Numpad ";
+                for (KeyboardKey key : keys) movement += static_cast<char>('0' + key - KEY_KP_0);
+            } else {
+                movement.clear();
+                const bool letters = std::all_of(keys.begin(), keys.end(),
+                    [](KeyboardKey key) { return key >= KEY_A && key <= KEY_Z; });
+                for (KeyboardKey key : keys) {
+                    if (!letters && !movement.empty()) movement += "/";
+                    movement += KeyLabel(key);
+                }
+            }
+        }
+        const std::string controls = movement + "  |  " + readyKey + (ready ? " Undo" : " Ready");
+        const int fontSize = ScaledUiFontSize(15);
+        const int maxWidth = static_cast<int>(readyButton.width);
+        const int textWidth = MeasureText(controls.c_str(), fontSize);
+        const int fittedSize = textWidth > maxWidth ? std::max(1, fontSize * maxWidth / textWidth) : fontSize;
+        DrawText(controls.c_str(), centerX - MeasureText(controls.c_str(), fittedSize) / 2,
+            static_cast<int>(panel.y + 119.0f) - fittedSize / 2, fittedSize, LIGHTGRAY);
     }
 
-    bool allReady = true;
+    int readyCount = 0;
     for (int playerIndex = 0; playerIndex < characterSelectPlayerCount; playerIndex++) {
-        allReady = allReady && characterSelectReady[playerIndex];
+        if (characterSelectReady[playerIndex]) ++readyCount;
     }
 
     MenuButton backButton{{100.0f, 782.0f, 220.0f, 48.0f}, "Back"};
+    const bool allReady = readyCount == characterSelectPlayerCount;
     MenuButton continueButton{{625.0f, 782.0f, 350.0f, 48.0f}, "Continue", allReady};
     DrawMenuButton(backButton);
     DrawMenuButton(continueButton);
-    if (allReady) {
-        DrawCenteredText("Press Enter or controller Start to continue",
-            Constants::ScreenWidth / 2, 748, 20, GREEN);
-    }
+    DrawCenteredText(
+        allReady ? "Press Enter or controller Start to continue"
+                 : TextFormat("%d / %d players ready   Enter readies the next player",
+                              readyCount, characterSelectPlayerCount),
+        Constants::ScreenWidth / 2, 755, 16, allReady ? LIME : LIGHTGRAY);
     if (!menuMessage.empty()) {
         DrawCenteredText(menuMessage.c_str(), Constants::ScreenWidth / 2, 850, 18, ORANGE);
     }
@@ -7550,16 +7885,12 @@ void Game::DrawOverworld() {
     DrawText(worldNames[selectedOverworldWorld], 95, 70, 50, RAYWHITE);
     DrawText(worldDescriptions[selectedOverworldWorld], 100, 128, 25, ORANGE);
 
-    std::vector<MenuButton> worldButtons{
-        {{770, 88, 230, 44}, "World 1"},
-        {{1012, 88, 230, 44}, "World 2"},
-        {{1360, 24, 150, 38}, "Test World"}
-    };
-    for (int worldIndex = 0; worldIndex < static_cast<int>(worldButtons.size()); worldIndex++) {
-        const MenuButton& button = worldButtons[worldIndex];
+    for (int worldIndex = 0; worldIndex < static_cast<int>(std::size(kMapWorldButtons)); worldIndex++) {
+        const MenuButton& button = kMapWorldButtons[worldIndex];
         if (worldIndex == selectedOverworldWorld) {
             DrawRectangleRec(button.rect, Fade(ORANGE, 0.35f));
-            DrawRectangleLinesEx(button.rect, 3.0f, ORANGE);
+            DrawRectangleLinesEx(button.rect, 3.0f,
+                showKeyboardFocus && IsFocused(button.rect) ? GOLD : ORANGE);
             DrawCenteredText(
                 button.text,
                 static_cast<int>(button.rect.x + button.rect.width * 0.5f),
@@ -7637,9 +7968,10 @@ void Game::DrawOverworld() {
         DrawCenteredText(label, static_cast<int>(node.position.x), static_cast<int>(node.position.y - labelSize * 0.5f), labelSize, node.unlocked ? RAYWHITE : Fade(RAYWHITE, 0.38f));
     }
 
-    Rectangle panel{1030, 548, 460, 190};
-    DrawRectangleRec(panel, Color{20, 27, 34, 235});
-    DrawRectangleLinesEx(panel, 2.0f, Fade(RAYWHITE, 0.45f));
+    DrawRectangleRec(kMapLevelPanel, Color{20, 27, 34, 235});
+    const bool levelFocused = showKeyboardFocus && IsFocused(kMapLevelPanel);
+    DrawRectangleLinesEx(kMapLevelPanel, levelFocused ? 3.0f : 2.0f,
+        levelFocused ? GOLD : Fade(RAYWHITE, 0.45f));
 
     const OverworldNode& selectedNode = overworldNodes[selectedOverworldNode];
     DrawText(selectedNode.name.c_str(), 1060, 570, 27, RAYWHITE);
@@ -7648,16 +7980,11 @@ void Game::DrawOverworld() {
     DrawText(selectedNode.unlocked ? "Status: Unlocked" : "Status: Locked", 1060, 666, 20, selectedNode.unlocked ? GREEN : LIGHTGRAY);
     DrawText(selectedNode.unlocked ? "Enter / click starts the level" : "Complete earlier levels to unlock", 1060, 700, 20, LIGHTGRAY);
 
-    std::vector<MenuButton> buttons{
-        {{1240, 760, 250, 46}, "Back to Title"},
-        {{1240, 816, 250, 46}, "Quit Game"}
-    };
-
-    for (const MenuButton& button : buttons) {
+    for (const MenuButton& button : kMapActionButtons) {
         DrawMenuButton(button);
     }
 
-    DrawText("A/D or arrows select    Q/E switch worlds    Enter starts", 95, 825, 20, LIGHTGRAY);
+    DrawText("Arrows / WASD navigate    Enter confirms    Q/E switch worlds", 95, 825, 20, LIGHTGRAY);
     DrawText("Shoulders switch worlds    Esc returns    ` opens console", 95, 858, 20, LIGHTGRAY);
 
     if (!menuMessage.empty()) {
@@ -7805,6 +8132,9 @@ void Game::DrawSettingsPopup() {
         DrawMenuButton({layout.controls[4], TextFormat("UI Scale: %s", kUiScaleLabels[pendingUiScaleIndex])});
         DrawMenuButton({layout.controls[5], TextFormat("Pixel-Perfect: %s", OnOffLabel(pendingPixelPerfectScaling))});
         DrawMenuButton({layout.controls[6], TextFormat("Fluid Simulation: %s", FluidModeName(pendingAdvancedFluidSimulation))});
+#if defined(_WIN32)
+        DrawMenuButton({layout.controls[7], TextFormat("Hardware Mouse Cursor: %s", OnOffLabel(pendingHardwareMouseCursor))});
+#endif
     }
     else if (settingsPage == SettingsPage::Audio) {
         const char* labels[] = {"Master", "Music", "Sound Effects"};
@@ -7813,7 +8143,8 @@ void Game::DrawSettingsPopup() {
             const Rectangle row = layout.controls[i];
             const Rectangle track{row.x + 150.0f, row.y + 16.0f, row.width - 220.0f, 12.0f};
             DrawRectangleRec(row, Color{34, 42, 52, 225});
-            DrawRectangleLinesEx(row, 2.0f, Fade(RAYWHITE, 0.45f));
+            const bool focused = showKeyboardFocus && IsFocused(row);
+            DrawRectangleLinesEx(row, focused ? 3.0f : 2.0f, focused ? GOLD : Fade(RAYWHITE, 0.45f));
             DrawText(labels[i], static_cast<int>(row.x + 12.0f), static_cast<int>(row.y + 12.0f), 18, RAYWHITE);
             DrawRectangleRec(track, Color{16, 21, 27, 255});
             DrawRectangleRec({track.x, track.y, track.width * values[i], track.height}, ORANGE);
@@ -7822,6 +8153,10 @@ void Game::DrawSettingsPopup() {
                 static_cast<int>(row.x + row.width - 54.0f), static_cast<int>(row.y + 12.0f), 16, RAYWHITE);
         }
         DrawMenuButton({layout.controls[3], TextFormat("Mute All: %s", OnOffLabel(pendingAudioMuted))});
+        if (settingsVolumeEditing) {
+            DrawCenteredText("Left / Right or A / D to adjust   Enter / Esc to finish",
+                panelCenterX, static_cast<int>(layout.panel.y + 250.0f), 18, LIGHTGRAY);
+        }
     }
     else if (settingsPage == SettingsPage::Controls) {
         constexpr const char* playerLabels[] = {"Player 1", "Player 2", "Player 3", "Player 4"};
@@ -7982,6 +8317,33 @@ void Game::DrawQuitConfirmation() {
     }
 
     DrawCenteredText("Enter/Y confirms    Esc/N cancels", panelCenterX, 552, 20, Fade(RAYWHITE, 0.72f));
+}
+
+void Game::DrawLevelEditorPopup() {
+    DrawRectangle(0, 0, Constants::ScreenWidth, Constants::ScreenHeight, Fade(BLACK, 0.45f));
+    const Rectangle panel{500, 330, 600, 250};
+    DrawRectangleRec(panel, Color{22, 28, 35, 255});
+    DrawRectangleLinesEx(panel, 2.0f, Fade(RAYWHITE, 0.55f));
+
+    const bool canceling = editorPopup == EditorPopup::Canceling;
+    DrawCenteredText(canceling ? "Canceling launch..." : "Opening Level Editor...",
+        800, 365, 36, RAYWHITE);
+
+    const Rectangle track{560, 435, 480, 20};
+    DrawRectangleRec(track, Color{12, 16, 21, 255});
+    DrawRectangleLinesEx(track, 1.0f, Fade(RAYWHITE, 0.4f));
+    constexpr float segmentWidth = 110.0f;
+    const float travel = track.width - segmentWidth - 4.0f;
+    const float position = (1.0f - cosf(static_cast<float>(GetTime()) * 4.0f)) * 0.5f;
+    DrawRectangleRec({track.x + 2.0f + travel * position, track.y + 2.0f,
+        segmentWidth, track.height - 4.0f}, ORANGE);
+
+    MenuButton cancel = kCancelEditorButton;
+    cancel.enabled = !canceling;
+    DrawMenuButton(cancel);
+    if (!menuMessage.empty()) {
+        DrawCenteredText(menuMessage.c_str(), 800, 552, 18, ORANGE);
+    }
 }
 
 void Game::DrawNeurotoxinInfrastructure() {
@@ -8330,43 +8692,43 @@ void Game::DrawGameplay() {
             const bool above = std::find(level.customTileLayersAboveDefaults.begin(), level.customTileLayersAboveDefaults.end(), drawLayer)
                 != level.customTileLayersAboveDefaults.end();
             if (above != front) continue;
-            for (const VisualTile& tile : level.visualTiles) {
-                if (tile.layer != drawLayer) continue;
+            ForEachGameRenderableVisualTile(level, [&](const VisualTile& tile) {
+                if (tile.layer != drawLayer) return;
                 const Texture2D sheet = spriteSheets.Get(tile.sheetIndex, industrialTiles, industrialBackground, industrialFarBackground);
                 DrawTilesetTile(sheet, tile.sheetIndex == 2 ? 0 : tile.column, tile.sheetIndex == 2 ? 0 : tile.row,
                     tile.position, WHITE, tile.quarterTurns, tile.flipX, tile.flipY, tile.animationFrames, tile.animationFrameSeconds);
-            }
+            });
         }
     };
-    const bool hasExplicitVisualTiles = std::any_of(level.visualTiles.begin(), level.visualTiles.end(), [](const VisualTile& tile) {
-        return tile.layer != TileLayer::Collision;
+    const bool hasExplicitVisualTiles = std::any_of(level.visualTiles.begin(), level.visualTiles.end(), [&](const VisualTile& tile) {
+        return ShouldRenderVisualTileInGame(level, tile);
     });
     if (hasExplicitVisualTiles) {
         drawCustomLayers(false);
-        for (const VisualTile& tile : level.visualTiles) {
+        ForEachGameRenderableVisualTile(level, [&](const VisualTile& tile) {
             if (tile.layer == TileLayer::FarBackground) {
                 const Texture2D sheet = spriteSheets.Get(tile.sheetIndex, industrialTiles, industrialBackground, industrialFarBackground);
                 DrawTilesetTile(sheet, tile.sheetIndex == 2 ? 0 : tile.column,
                     tile.sheetIndex == 2 ? 0 : tile.row, tile.position, WHITE,
                     tile.quarterTurns, tile.flipX, tile.flipY, tile.animationFrames, tile.animationFrameSeconds);
             }
-        }
-        for (const VisualTile& tile : level.visualTiles) {
+        });
+        ForEachGameRenderableVisualTile(level, [&](const VisualTile& tile) {
             if (tile.layer == TileLayer::Background) {
                 const Texture2D sheet = spriteSheets.Get(tile.sheetIndex, industrialTiles, industrialBackground, industrialFarBackground);
                 DrawTilesetTile(sheet, tile.sheetIndex == 2 ? 0 : tile.column,
                     tile.sheetIndex == 2 ? 0 : tile.row, tile.position, WHITE,
                     tile.quarterTurns, tile.flipX, tile.flipY, tile.animationFrames, tile.animationFrameSeconds);
             }
-        }
-        for (const VisualTile& tile : level.visualTiles) {
+        });
+        ForEachGameRenderableVisualTile(level, [&](const VisualTile& tile) {
             if (tile.layer == TileLayer::Middleground) {
                 const Texture2D sheet = spriteSheets.Get(tile.sheetIndex, industrialTiles, industrialBackground, industrialFarBackground);
                 DrawTilesetTile(sheet, tile.sheetIndex == 2 ? 0 : tile.column,
                     tile.sheetIndex == 2 ? 0 : tile.row, tile.position, WHITE,
                     tile.quarterTurns, tile.flipX, tile.flipY, tile.animationFrames, tile.animationFrameSeconds);
             }
-        }
+        });
         for (const FluidField& fluid : level.fluids) {
             DrawFluidBackground(fluid);
         }
@@ -8389,15 +8751,22 @@ void Game::DrawGameplay() {
     }
 
     if (hasExplicitVisualTiles) {
-        for (const VisualTile& tile : level.visualTiles) {
+        ForEachGameRenderableVisualTile(level, [&](const VisualTile& tile) {
             if (tile.layer == TileLayer::Foreground) {
                 const Texture2D sheet = spriteSheets.Get(tile.sheetIndex, industrialTiles, industrialBackground, industrialFarBackground);
                 DrawTilesetTile(sheet, tile.sheetIndex == 2 ? 0 : tile.column,
                     tile.sheetIndex == 2 ? 0 : tile.row, tile.position, WHITE,
                     tile.quarterTurns, tile.flipX, tile.flipY, tile.animationFrames, tile.animationFrameSeconds);
             }
-        }
+        });
         drawCustomLayers(true);
+        ForEachGameRenderableVisualTile(level, [&](const VisualTile& tile) {
+            if (tile.layer != TileLayer::Collision) return;
+            const Texture2D sheet = spriteSheets.Get(tile.sheetIndex, industrialTiles, industrialBackground, industrialFarBackground);
+            DrawTilesetTile(sheet, tile.sheetIndex == 2 ? 0 : tile.column,
+                tile.sheetIndex == 2 ? 0 : tile.row, tile.position, WHITE,
+                tile.quarterTurns, tile.flipX, tile.flipY, tile.animationFrames, tile.animationFrameSeconds);
+        });
     }
     else {
         for (const Rectangle& solid : level.baseSolids) {
@@ -8715,11 +9084,13 @@ void Game::DrawGameplay() {
         DrawCircle(312, 819, 34.0f, Color{83, 96, 102, 255});
         DrawCircleLines(312, 819, 34.0f, Color{25, 31, 35, 255});
         DrawCircle(312, 819, 20.0f, Color{19, 28, 33, 255});
-        DrawCircle(338, 832, 7.0f, SKYBLUE);
-        DrawCircle(356, 844, 5.0f, Fade(SKYBLUE, 0.82f));
+        if (waterEscapeState.flooding) {
+            DrawCircle(338, 832, 7.0f, SKYBLUE);
+            DrawCircle(356, 844, 5.0f, Fade(SKYBLUE, 0.82f));
+        }
 
-        DrawEllipse(861, 470, 54, 9, Color{210, 239, 45, 255});
-        DrawEllipse(861, 468, 39, 5, YELLOW);
+        DrawEllipse(861, 438, 54, 9, Color{210, 239, 45, 255});
+        DrawEllipse(861, 436, 39, 5, YELLOW);
     }
 
     // Draw ladders over simulated materials so submerged escape routes remain visible.
@@ -8933,34 +9304,20 @@ void Game::DrawGameplay() {
         }
         const int character =
             std::clamp(selectedCharacters[playerIndex], 0, kCharacterCount - 1);
-        if (character < 3) {
-            DrawPlayer(
-                visiblePlayer,
-                playerSpritesTexture,
-                character,
-                37.0f,
-                47.0f,
-                3,
-                0.0f,
-                0.0f,
-                0.0f,
-                tint
-            );
-        }
-        else {
-            DrawPlayer(
-                visiblePlayer,
-                playerFourSpritesTexture,
-                0,
-                37.0f,
-                47.0f,
-                1,
-                64.0f,
-                4.0f,
-                17.0f,
-                tint
-            );
-        }
+        const RosterEntry& entry = kRoster[character];
+        const CharacterArt& art = kCharacterArt[entry.artIndex];
+        DrawPlayer(
+            visiblePlayer,
+            art.knightSheet ? playerFourSpritesTexture : playerSpritesTexture,
+            art.row,
+            kCharacterFrameWidth,
+            kCharacterFrameHeight,
+            art.knightSheet ? 1 : 4,
+            art.stride,
+            art.offsetX,
+            art.offsetY,
+            ColorTint(entry.tint, tint)
+        );
         if (playerScubaGear[playerIndex]) DrawEquippedScubaGear(visiblePlayer);
         if (playerGasMasks[playerIndex]) DrawEquippedGasMask(visiblePlayer);
     };
@@ -9116,7 +9473,8 @@ void Game::DrawGameplay() {
         const float waterPercent = HasValveFluidFill(level) ? GetValveFluidFillProgress(level) * 100.0f : 0.0f;
         DrawRectangle(20, 20, 510, 66, Fade(BLACK, 0.52f));
         DrawText(TextFormat("Rising Water: %.0f%%", waterPercent), 34, 31, 20, RAYWHITE);
-        DrawText(level.buttonExitLink.activated ? "Exit gate open - get out!" : "Climb above the leak and unlock the exit", 34, 58, 20,
+        DrawText(level.buttonExitLink.activated ? TextFormat("Exit open: %.1fs - get back!", waterEscapeState.exitSeconds) :
+            (waterEscapeState.flooding ? "Water rising! Climb to the top release button" : "Reach the exit above. Moving right starts the flood"), 34, 58, 20,
             level.buttonExitLink.activated ? GREEN : ORANGE);
     }
 
@@ -9304,7 +9662,10 @@ void Game::Unload() {
         UnloadMusicStream(portalLiftMusic);
         portalLiftMusicLoaded = false;
     }
-    if (IsAudioDeviceReady()) CloseAudioDevice();
+    if (IsAudioDeviceReady()) {
+        if (IsSoundValid(characterLockSound)) UnloadSound(characterLockSound);
+        CloseAudioDevice();
+    }
     CloseWindow();
 }
 
@@ -9769,7 +10130,7 @@ void Game::DrawDebugCollision() const {
         std::array<Vector2, 2> rings = GetTrapDoorRingPositions(trapDoor);
         DrawLineEx(trapDoor.hinge, end, 2, Fade(BROWN, 0.95f));
         DrawCircleLinesV(trapDoor.hinge, trapDoor.thickness * 0.65f, Fade(BROWN, 0.95f));
-        for (Vector2 ring : rings) {
+        if (trapDoor.kind == HingedDoorKind::TrapDoor) for (Vector2 ring : rings) {
             DrawCircleLinesV(ring, trapDoor.thickness * 0.55f, Fade(BROWN, 0.95f));
         }
     }
